@@ -35,21 +35,11 @@ class ThreeFingerSwipeModule : XposedModule() {
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
         registerPrefsListener()
 
-        try {
-            SystemServerHooks.install(this, param)
-        } catch (e: Exception) {
-            Logger.error("system_server hook registration failed", e)
-        }
+        SystemServerHooks.install(this, param)
     }
 
     override fun onHotReloading(param: HotReloadingParam): Boolean {
-        val phoneWindowManager =
-            try {
-                PhoneWindowManagerHook.teardown()
-            } catch (e: Exception) {
-                Logger.warn("hot reload rejected reason=teardown-failed", e)
-                return false
-            }
+        val phoneWindowManager = PhoneWindowManagerHook.teardown()
         if (phoneWindowManager == null) {
             Logger.warn("hot reload rejected reason=phone-window-manager-unavailable")
             return false
@@ -63,19 +53,12 @@ class ThreeFingerSwipeModule : XposedModule() {
     override fun onHotReloaded(param: HotReloadedParam) {
         module = this
         registerPrefsListener()
-        param.oldHookHandles.forEach { handle ->
-            try {
-                handle.unhook()
-            } catch (e: Exception) {
-                Logger.warn("hot reload old hook removal failed", e)
-            }
-        }
+        super.onHotReloaded(param)
 
-        val phoneWindowManager = param.savedInstanceState
-        if (phoneWindowManager == null) {
-            Logger.warn("hot reload restore skipped reason=phone-window-manager-unavailable")
-            return
-        }
+        val phoneWindowManager =
+            checkNotNull(param.savedInstanceState) {
+                "hot reload restore failed reason=phone-window-manager-unavailable"
+            }
 
         // input monitor setup needs the main thread's Choreographer
         val posted =
@@ -86,9 +69,7 @@ class ThreeFingerSwipeModule : XposedModule() {
                     Logger.error("hot reload gesture registration failed", e)
                 }
             }
-        if (!posted) {
-            Logger.warn("hot reload restore skipped reason=main-handler-rejected")
-        }
+        check(posted) { "hot reload restore failed reason=main-handler-rejected" }
     }
 
     private fun registerPrefsListener() {
